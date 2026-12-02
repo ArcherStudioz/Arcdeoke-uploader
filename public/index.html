@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arcdeoke Admin</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+:root{--bg:#070a12;--card:#121827;--line:#243049;--dim:#9aa7c2;--acc:#3d7bff;--hot:#ff6a3d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:#fff;font-family:system-ui,Arial,sans-serif;padding:14px;max-width:720px;margin:auto}
+h1{font-size:21px;margin:6px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+label{display:block;color:var(--dim);font-size:13px;margin:8px 0 4px}
+input,select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#0b1020;color:#fff;font-size:15px}
+button{border:0;border-radius:12px;background:var(--acc);color:#fff;font-size:15px;font-weight:700;padding:12px 16px;margin-top:10px;cursor:pointer}
+button.red{background:#c43e2a;padding:8px 12px;margin:0;font-size:13px}
+button.gray{background:#27324f}
+.sub{color:var(--dim);font-size:13px}
+.warn{background:#2a1b10;border:1px solid #6b3b17;color:#ffcf9e;border-radius:12px;padding:10px;font-size:13px}
+.file{display:flex;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.file .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{height:8px;background:#0b1020;border-radius:6px;overflow:hidden;margin-top:5px}
+.bar i{display:block;height:100%;width:0;background:var(--acc)}
+.fh{color:var(--acc);font-weight:700;margin:14px 0 2px}
+#msg{min-height:20px;font-size:14px;margin-top:8px}
+</style>
+</head>
+<body>
+<h1>🎤 Arcdeoke Admin</h1>
+
+<div class="card" id="lock">
+  <label>Admin password</label>
+  <input id="key" type="password" placeholder="admin password" autocomplete="current-password">
+  <button onclick="saveKey()">Unlock</button>
+  <div id="msg" class="sub"></div>
+</div>
+
+<div id="adm" style="display:none">
+  <div class="card"><b>Signed in as admin</b> <button class="gray" style="float:right;margin:0;padding:6px 12px" onclick="lockIt()">Lock</button></div>
+  <div class="card">
+    <b>Upload files</b>
+    <label>Goes into folder (in the phone: Arcdeoke/…)</label>
+    <select id="folder">
+      <option>Soundfont</option><option>Fonts</option><option>Bgv</option><option>Songs</option>
+      <option>Idx</option><option>Interlude</option><option>Sounds</option><option>Scoring</option>
+    </select>
+    <label>Files (each one keeps its own name)</label>
+    <input id="files" type="file" multiple>
+    <button onclick="uploadAll()">Upload</button>
+    <div id="ups"></div>
+  </div>
+
+  <div class="card">
+    <b>📲 App update (APK)</b>
+    <div class="sub">The app pops up "Update available" when this version code is higher than the installed one. The APK is signed with the same key, so it installs over the old app. Increase the version code every time (the last build was 24).</div>
+    <label>Version code (whole number, bigger than the installed app)</label>
+    <input id="avc" inputmode="numeric" placeholder="25">
+    <label>Version name</label>
+    <input id="avn" placeholder="3.5">
+    <label>What is new (short)</label>
+    <input id="anotes" placeholder="Fixes and new features">
+    <label>APK file</label>
+    <input id="apk" type="file" accept=".apk,application/vnd.android.package-archive">
+    <button onclick="uploadApk()">Publish update</button>
+    <div id="aups"></div>
+    <div class="sub" id="acur"></div>
+  </div>
+
+  <div class="card">
+    <b>Add a link instead of a file</b>
+    <div class="sub">For very big files (SoundFonts): paste a direct download link. The app downloads it from there.</div>
+    <label>Folder</label>
+    <select id="lfolder">
+      <option>Soundfont</option><option>Fonts</option><option>Bgv</option><option>Songs</option>
+      <option>Idx</option><option>Interlude</option><option>Sounds</option><option>Scoring</option>
+    </select>
+    <label>File name (with extension, e.g. big.sf2)</label>
+    <input id="lname" placeholder="name.ext">
+    <label>Direct link (https://…)</label>
+    <input id="lurl" placeholder="https://…">
+    <label>Size in bytes (optional, for the progress %)</label>
+    <input id="lsize" inputmode="numeric" placeholder="0">
+    <button onclick="addLink()">Add link</button>
+  </div>
+<div class="card">
+  <b>Public files</b> <span class="sub" id="cnt"></span>
+  <div id="list" class="sub">Loading…</div>
+</div>
+</div>
+
+
+<script>
+var CH = 4 * 1024 * 1024;
+var $ = function (i) { return document.getElementById(i); };
+function key() { return sessionStorage.getItem('arc_admin') || ''; }
+function hdr() { return { 'x-admin-key': key() }; }
+function say(t, bad) { $('msg').textContent = t; $('msg').style.color = bad ? '#ff7a7a' : '#7dffb0'; }
+function saveKey() {
+  var k = $('key').value.trim();
+  if (!k) { say('Type the admin password', true); return; }
+  fetch('/api/check', { headers: { 'x-admin-key': k } }).then(function (r) {
+    if (r.ok) {
+      sessionStorage.setItem('arc_admin', k);
+      say(''); $('key').value = ''; $('lock').style.display = 'none'; $('adm').style.display = 'block'; load();
+    } else { sessionStorage.removeItem('arc_admin'); say('Wrong password', true); $('adm').style.display = 'none'; }
+  }).catch(function () { say('Cannot reach the API', true); });
+}
+function lockIt() { sessionStorage.removeItem('arc_admin'); $('adm').style.display = 'none'; $('lock').style.display = 'block'; $('list').textContent = ''; }
+function uploadApk() {
+  var f = $('apk').files[0], vc = parseInt($('avc').value, 10);
+  if (!f || !/\.apk$/i.test(f.name)) { say('Choose an .apk file', true); return; }
+  if (!(vc > 0)) { alert('Type the version code (a number bigger than the installed app)'); return; }
+  $('aups').innerHTML = '';
+  var row = document.createElement('div'); row.className = 'file'; row.style.display = 'block';
+  row.innerHTML = '<div class="n">' + esc(f.name) + ' <span class="sub">' + sz(f.size) + '</span> <span class="sub s">uploading…</span></div><div class="bar"><i></i></div>';
+  $('aups').appendChild(row);
+  uploadOne(f, 'App', row.querySelector('i'), row, '&vc=' + vc + '&vn=' + encodeURIComponent($('avn').value.trim()) + '&notes=' + encodeURIComponent($('anotes').value.trim())).then(load);
+}
+function sz(b) { return !b ? '' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1) + ' MB'; }
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+var admin = false;
+function load() {
+  fetch('/api/check', { headers: hdr() }).then(function (r) { admin = r.ok; });
+  fetch('/api/list', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+    var cur = (j.files || []).filter(function (x) { return x.folder === 'App'; }).sort(function (a, b) { return (b.vc || 0) - (a.vc || 0); })[0];
+    $('acur').textContent = cur ? 'Live update: ' + cur.name + '  (version ' + (cur.vn || '?') + ', code ' + cur.vc + ')' : 'No update published yet.';
+    var f = (j.files || []).sort(function (a, b) { return (a.folder + a.name).localeCompare(b.folder + b.name); });
+    $('cnt').textContent = '(' + f.length + ')';
+    if (!f.length) { $('list').textContent = 'No files yet.'; return; }
+    var h = '', last = '';
+    f.forEach(function (x, i) {
+      if (x.folder !== last) { last = x.folder; h += '<div class="fh">📁 ' + esc(x.folder) + '</div>'; }
+      h += '<div class="file"><div class="n">' + esc(x.name) + (x.url ? ' <span class="sub">(link)</span>' : '') + (x.vc ? ' <span class="sub">v' + esc(x.vn || '') + ' · code ' + x.vc + '</span>' : '') + '</div><span class="sub">' + sz(x.size) + '</span>' +
+        (key() ? '<button class="red" onclick="del(' + i + ')">Delete</button>' : '') + '</div>';
+    });
+    window._f = f; $('list').innerHTML = h;
+  }).catch(function () { $('list').textContent = 'Cannot load the list.'; });
+}
+function del(i) {
+  var x = window._f[i];
+  if (!confirm('Delete ' + x.folder + '/' + x.name + ' for EVERYONE?')) return;
+  fetch('/api/delete?folder=' + encodeURIComponent(x.folder) + '&name=' + encodeURIComponent(x.name), { method: 'POST', headers: hdr() })
+    .then(function (r) { if (!r.ok) say('Delete failed (wrong key?)', true); load(); });
+}
+function post(url, body) {
+  var tries = 0;
+  return new Promise(function (ok, bad) {
+    (function go() {
+      fetch(url, { method: 'POST', headers: hdr(), body: body }).then(function (r) {
+        if (r.ok) ok(); else if (++tries < 3) setTimeout(go, 800); else bad(new Error('HTTP ' + r.status));
+      }).catch(function (e) { if (++tries < 3) setTimeout(go, 800); else bad(e); });
+    })();
+  });
+}
+function uploadOne(file, folder, bar, row, extra) {
+  var n = Math.max(1, Math.ceil(file.size / CH)), i = 0;
+  var base = '?folder=' + encodeURIComponent(folder) + '&name=' + encodeURIComponent(file.name);
+  return new Promise(function (ok) {
+    (function next() {
+      if (i >= n) {
+        post('/api/finish' + base + '&n=' + n + '&size=' + file.size + (extra || '')).then(function () { row.querySelector('.s').textContent = '✔ done'; ok(); })
+          .catch(function (e) { row.querySelector('.s').textContent = '✖ ' + e.message; ok(); });
+        return;
+      }
+      post('/api/upload' + base + '&i=' + i, file.slice(i * CH, (i + 1) * CH)).then(function () {
+        i++; bar.style.width = Math.round(i * 100 / n) + '%'; next();
+      }).catch(function (e) { row.querySelector('.s').textContent = '✖ ' + e.message; ok(); });
+    })();
+  });
+}
+function uploadAll() {
+  var fl = $('files').files; if (!fl.length) { say('Choose files first', true); return; }
+  var folder = $('folder').value; $('ups').innerHTML = '';
+  var chain = Promise.resolve();
+  Array.prototype.forEach.call(fl, function (f) {
+    var row = document.createElement('div'); row.className = 'file'; row.style.display = 'block';
+    row.innerHTML = '<div class="n">' + esc(f.name) + ' <span class="sub">' + sz(f.size) + '</span> <span class="sub s">waiting…</span></div><div class="bar"><i></i></div>';
+    $('ups').appendChild(row);
+    chain = chain.then(function () { row.querySelector('.s').textContent = 'uploading…'; return uploadOne(f, folder, row.querySelector('i'), row); });
+  });
+  chain.then(function () { load(); });
+}
+function addLink() {
+  var b = { folder: $('lfolder').value, name: $('lname').value.trim(), url: $('lurl').value.trim(), size: $('lsize').value.trim() };
+  fetch('/api/link', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, hdr()), body: JSON.stringify(b) })
+    .then(function (r) { say(r.ok ? 'Link added ✔' : 'Failed (check name / link / key)', !r.ok); load(); });
+}
+if (key()) { $('key').value = key(); saveKey(); }
+</script>
+</body>
+  </html>
+  
