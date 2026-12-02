@@ -37,7 +37,7 @@ button.gray{background:#27324f}
 </div>
 
 <div id="adm" style="display:none">
-  <div class="card"><b>Signed in as admin</b> <button class="gray" style="float:right;margin:0;padding:6px 12px" onclick="lockIt()">Lock</button></div>
+  <div class="card"><b>Signed in as admin</b><div id="srv" class="sub" style="margin-top:8px">Checking server…</div> <button class="gray" style="float:right;margin:0;padding:6px 12px" onclick="lockIt()">Lock</button></div>
   <div class="card">
     <b>Upload files</b>
     <label>Goes into folder (in the phone: Arcdeoke/…)</label>
@@ -96,15 +96,30 @@ var $ = function (i) { return document.getElementById(i); };
 function key() { return sessionStorage.getItem('arc_admin') || ''; }
 function hdr() { return { 'x-admin-key': key() }; }
 function say(t, bad) { $('msg').textContent = t; $('msg').style.color = bad ? '#ff7a7a' : '#7dffb0'; }
+var PW_HASH = 'ccf4c67642748a6f77f52522374c5c5e3d501495b7992e780aad2180aa8465a6';
+function sha(t) {
+  return crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)).then(function (b) {
+    return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  });
+}
 function saveKey() {
   var k = $('key').value.trim();
   if (!k) { say('Type the admin password', true); return; }
-  fetch('/api/check', { headers: { 'x-admin-key': k } }).then(function (r) {
-    if (r.ok) {
-      sessionStorage.setItem('arc_admin', k);
-      say(''); $('key').value = ''; $('lock').style.display = 'none'; $('adm').style.display = 'block'; load();
-    } else { sessionStorage.removeItem('arc_admin'); say('Wrong password', true); $('adm').style.display = 'none'; }
-  }).catch(function () { say('Cannot reach the API', true); });
+  sha(k).then(function (h) {
+    if (h !== PW_HASH) { sessionStorage.removeItem('arc_admin'); say('Wrong password', true); $('adm').style.display = 'none'; return; }
+    sessionStorage.setItem('arc_admin', k);
+    say(''); $('key').value = ''; $('lock').style.display = 'none'; $('adm').style.display = 'block';
+    checkServer(); load();
+  });
+}
+// tells you if the upload server (api.mjs function) is really running
+function checkServer() {
+  var el = $('srv');
+  fetch('/api/check', { headers: hdr() }).then(function (r) {
+    if (r.ok) { el.textContent = '✔ Server connected - uploads work'; el.style.color = '#7dffb0'; }
+    else if (r.status === 401) { el.textContent = '✖ Server is running but rejected the password: replace netlify/functions/api.mjs with the newest one on GitHub'; el.style.color = '#ff7a7a'; }
+    else { el.textContent = '✖ Upload server is NOT running (HTTP ' + r.status + '). The function was not deployed: connect the GitHub repo in Netlify and check that netlify/functions/api.mjs and package.json exist.'; el.style.color = '#ff7a7a'; }
+  }).catch(function () { el.textContent = '✖ Cannot reach the server'; el.style.color = '#ff7a7a'; });
 }
 function lockIt() { sessionStorage.removeItem('arc_admin'); $('adm').style.display = 'none'; $('lock').style.display = 'block'; $('list').textContent = ''; }
 function uploadApk() {
@@ -176,6 +191,21 @@ function uploadAll() {
   Array.prototype.forEach.call(fl, function (f) {
     var row = document.createElement('div'); row.className = 'file'; row.style.display = 'block';
     row.innerHTML = '<div class="n">' + esc(f.name) + ' <span class="sub">' + sz(f.size) + '</span> <span class="sub s">waiting…</span></div><div class="bar"><i></i></div>';
+    $('ups').appendChild(row);
+    chain = chain.then(function () { row.querySelector('.s').textContent = 'uploading…'; return uploadOne(f, folder, row.querySelector('i'), row); });
+  });
+  chain.then(function () { load(); });
+}
+function addLink() {
+  var b = { folder: $('lfolder').value, name: $('lname').value.trim(), url: $('lurl').value.trim(), size: $('lsize').value.trim() };
+  fetch('/api/link', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, hdr()), body: JSON.stringify(b) })
+    .then(function (r) { say(r.ok ? 'Link added ✔' : 'Failed (check name / link / key)', !r.ok); load(); });
+}
+if (key()) { $('key').value = key(); saveKey(); }
+</script>
+</body>
+</html>
+size) + '</span> <span class="sub s">waiting…</span></div><div class="bar"><i></i></div>';
     $('ups').appendChild(row);
     chain = chain.then(function () { row.querySelector('.s').textContent = 'uploading…'; return uploadOne(f, folder, row.querySelector('i'), row); });
   });
