@@ -205,19 +205,3 @@ if (key()) { $('key').value = key(); saveKey(); }
 </script>
 </body>
 </html>
-size) + '</span> <span class="sub s">waiting…</span></div><div class="bar"><i></i></div>';
-    $('ups').appendChild(row);
-    chain = chain.then(function () { row.querySelector('.s').textContent = 'uploading…'; return uploadOne(f, folder, row.querySelector('i'), row); });
-  });
-  chain.then(function () { load(); });
-}
-function addLink() {
-  var b = { folder: $('lfolder').value, name: $('lname').value.trim(), url: $('lurl').value.trim(), size: $('lsize').value.trim() };
-  fetch('/api/link', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, hdr()), body: JSON.stringify(b) })
-    .then(function (r) { say(r.ok ? 'Link added ✔' : 'Failed (check name / link / key)', !r.ok); load(); });
-}
-if (key()) { $('key').value = key(); saveKey(); }
-</script>
-</body>
-  </html>
-  
